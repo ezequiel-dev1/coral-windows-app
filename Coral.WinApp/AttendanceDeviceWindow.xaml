@@ -33,7 +33,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,18,0,0"><Button Content="Probar TCP" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding TestConnectionCommand}" IsEnabled="{Binding Enabled}" /><Button Content="Estado UDP" Margin="10,0,0,0" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RefreshUdpStatusCommand}" /><Button Content="Guardar" Margin="10,0,0,0" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" /></StackPanel>
         <Border Margin="0,16,0,0" Padding="10" CornerRadius="6" Background="#F3F4F6"><TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="#454545" /></Border>
         <TextBlock Text="Paquetes UDP recibidos" Margin="0,16,0,4" FontSize="12" FontWeight="SemiBold" Foreground="#454545" />
-        <TextBox Text="{Binding PacketLog}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="150" FontFamily="Consolas" FontSize="11" Background="#111827" Foreground="#E5E7EB" BorderThickness="0" Padding="10" />
+        <TextBox Text="{Binding PacketLog, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="150" FontFamily="Consolas" FontSize="11" Background="#111827" Foreground="#E5E7EB" BorderThickness="0" Padding="10" />
         <TextBlock Text="Los paquetes se conservan solo mientras Coral está abierto. La vista muestra texto UTF-8 cuando es legible o hexadecimal cuando es binario." Margin="0,6,0,0" TextWrapping="Wrap" FontSize="11" Foreground="#7A7572" />
       </StackPanel>
       </ScrollViewer>
