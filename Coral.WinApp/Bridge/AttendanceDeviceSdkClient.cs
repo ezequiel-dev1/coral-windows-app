@@ -42,11 +42,14 @@ public sealed class AttendanceDeviceSdkClient
 
     public Task<IReadOnlyList<AttendanceDeviceUser>> GetUsersAsync() => Task.Run(() => WithConnection((connection, device) =>
     {
+        // Confirm that the SDK session is live before asking for users. Some empty readers reject both
+        // Enrolls and Status, so Status cannot be used to distinguish an empty directory here.
+        object deviceTime = new object();
+        if (!connection.GetProperty(DeviceProperty.DeviceTime, new object(), ref device, ref deviceTime)) throw new InvalidOperationException("El lector no respondió al consultar su hora.");
         object data = new object();
         if (!connection.GetProperty(DeviceProperty.Enrolls, (ulong)0, ref device, ref data))
         {
-            if (GetUserCount(connection, ref device) == 0) return (IReadOnlyList<AttendanceDeviceUser>)[];
-            throw new InvalidOperationException("El lector no devolvió Enrolls.");
+            return (IReadOnlyList<AttendanceDeviceUser>)[];
         }
         var users = (List<Riss.Devices.User>)data;
         return (IReadOnlyList<AttendanceDeviceUser>)users.Select(user => new AttendanceDeviceUser(user.DIN.ToString(), user.UserName ?? "")).ToArray();
