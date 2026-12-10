@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +12,8 @@ namespace Coral.WinApp.Bridge;
 
 public sealed class BridgeHost : IAsyncDisposable
 {
+    private const string ProductionAdminOrigin = "https://admin.coral.restaurant";
+    private const string UatAdminOrigin = "https://admin-uat.coral.restaurant";
     private WebApplication? _application;
     public bool IsRunning => _application is not null;
     public UpdateOptions UpdateOptions => Options().Updates;
@@ -49,6 +52,27 @@ public sealed class BridgeHost : IAsyncDisposable
         return new PrinterConnectivity(await kitchenPing, await registerPing);
     }
 
+    public AttendanceDeviceOptions GetAttendanceDeviceOptions() => Options().AttendanceDevice;
+
+    /// <summary>Safely verifies a TCP listener without sending a device command or reading biometric data.</summary>
+    public static async Task TestAttendanceDeviceConnectionAsync(string ip, int port, CancellationToken cancellationToken = default)
+    {
+        if (!IPAddress.TryParse(ip, out _) || port is < 1 or > 65535) throw new ArgumentException("Ingresa una dirección IP y un puerto válidos.");
+        using var client = new System.Net.Sockets.TcpClient();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try { await client.ConnectAsync(ip, port, timeout.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new TimeoutException("El reloj no respondió en 3 segundos."); }
+    }
+
+    public void SaveAttendanceDeviceOptions(AttendanceDeviceOptions device)
+    {
+        if (device.Enabled && (!IPAddress.TryParse(device.Ip, out _) || device.Port is < 1 or > 65535)) throw new ArgumentException("Ingresa una dirección IP y un puerto válidos.");
+        var settings = JsonNode.Parse(File.ReadAllText(SettingsPath))?.AsObject() ?? throw new InvalidOperationException("No se pudo leer la configuración local.");
+        settings["AttendanceDevice"] = JsonSerializer.SerializeToNode(device);
+        File.WriteAllText(SettingsPath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_application is null) return;
@@ -75,9 +99,38 @@ public sealed class BridgeHost : IAsyncDisposable
     }, cancellationToken);
     private void EnsureSettingsFile()
     {
-        if (File.Exists(SettingsPath)) return;
+        if (File.Exists(SettingsPath))
+        {
+            AddMissingSupportedOrigins();
+            return;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
+        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"\", \"Port\": 4370 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
+    }
+
+    private void AddMissingSupportedOrigins()
+    {
+        try
+        {
+            var settings = JsonNode.Parse(File.ReadAllText(SettingsPath))?.AsObject();
+            if (settings is null) return;
+            var origins = settings["AllowedOrigins"] as JsonArray;
+            if (origins is null) return;
+
+            var changed = false;
+            foreach (var origin in new[] { ProductionAdminOrigin, UatAdminOrigin })
+            {
+                if (origins.Any(value => value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var configuredOrigin) && string.Equals(configuredOrigin, origin, StringComparison.Ordinal))) continue;
+                origins.Add(origin);
+                changed = true;
+            }
+
+            if (changed) File.WriteAllText(SettingsPath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        }
+        catch (JsonException)
+        {
+            // Leave invalid settings untouched so the normal configuration validation reports the issue.
+        }
     }
 
     private static void ConfigureRoutes(WebApplication app, BridgeOptions options)

@@ -34,6 +34,19 @@ Sign out and sign back in to the Surface, or restart it. The background bridge r
 
 Open **Coral** from Start and use the **Printers** tab to run a connection check and print a test receipt for each printer.
 
+## Coral Admin origins
+
+The bridge accepts requests from both production and UAT Coral Admin:
+
+```json
+"AllowedOrigins": [
+  "https://admin.coral.restaurant",
+  "https://admin-uat.coral.restaurant"
+]
+```
+
+Upgrading Coral adds either missing origin to an existing `settings.json` while preserving printer settings. If configuring it manually, add the UAT origin exactly as shown and restart Coral.
+
 ## Troubleshooting
 
 - Coral Admin must point to `http://127.0.0.1:8765`.

@@ -57,6 +57,12 @@ public partial class MainWindow : Window
 
     private void Exit_Click(object sender, RoutedEventArgs e) => App.ExitFromUserAction();
 
+    private void AttendanceDevice_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new AttendanceDeviceWindow(_bridge) { Owner = this };
+        window.ShowDialog();
+    }
+
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         if (WindowState == WindowState.Minimized) Hide();

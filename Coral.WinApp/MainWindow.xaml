@@ -13,6 +13,9 @@
       <MenuItem Header="Actualizaciones">
         <MenuItem x:Name="InstallLatestMenuItem" Header="Instalar la versión más reciente" Click="InstallLatest_Click" />
       </MenuItem>
+      <MenuItem Header="Dispositivos">
+        <MenuItem Header="Reloj de asistencia…" Click="AttendanceDevice_Click" />
+      </MenuItem>
     </Menu>
 
     <Grid Margin="20">
