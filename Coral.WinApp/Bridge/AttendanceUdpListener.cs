@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Riss.Devices;
 
 namespace Coral.WinApp.Bridge;
@@ -22,6 +23,8 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
     private const int MaximumRetainedPackets = 200;
     private readonly object _gate = new();
     private readonly Queue<AttendanceUdpPacket> _packets = new();
+    private readonly HashSet<string> _seenEventKeys = new(StringComparer.Ordinal);
+    private readonly string _historyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Coral", "PrinterBridge", "attendance-events.jsonl");
     private Zd2911Monitor? _monitor;
     private AttendanceUdpListenerStatus _status = new(false, 0, 0, null, null, null);
 
@@ -42,6 +45,7 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
             if (_monitor is not null) return;
             try
             {
+                LoadHistory();
                 var monitorOptions = new Riss.Devices.Monitor
                 {
                     UDPAddress = GetLocalIPv4Address(),
@@ -65,10 +69,17 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
         var record = eventArgs.record;
         var receivedAt = DateTimeOffset.UtcNow;
         var payload = $"Dispositivo: {record.DN}\nUsuario: {record.DIN}\nEstado: {DescribeStatus(record.Verify)}\nVerificación: {DescribeVerification(record.Action)}\nFecha del lector: {record.Clock:yyyy-MM-dd HH:mm:ss}";
+        // The decoded payload contains the stable device/user/status/verification/clock tuple.
+        var eventKey = payload;
         lock (_gate)
         {
-            _packets.Enqueue(new AttendanceUdpPacket(receivedAt, record.DN.ToString(System.Globalization.CultureInfo.InvariantCulture), 0, payload));
-            while (_packets.Count > MaximumRetainedPackets) _packets.Dequeue();
+            if (_seenEventKeys.Add(eventKey))
+            {
+                var packet = new AttendanceUdpPacket(receivedAt, record.DN.ToString(System.Globalization.CultureInfo.InvariantCulture), 0, payload);
+                _packets.Enqueue(packet);
+                while (_packets.Count > MaximumRetainedPackets) _packets.Dequeue();
+                Persist(packet);
+            }
             _status = _status with
             {
                 ReceivedPacketCount = _status.ReceivedPacketCount + 1,
@@ -77,6 +88,32 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
                 Error = null
             };
         }
+    }
+
+    private void LoadHistory()
+    {
+        if (!File.Exists(_historyPath)) return;
+        foreach (var line in File.ReadLines(_historyPath).TakeLast(MaximumRetainedPackets))
+        {
+            try
+            {
+                var packet = JsonSerializer.Deserialize<AttendanceUdpPacket>(line);
+                if (packet == default) continue;
+                _packets.Enqueue(packet);
+                _seenEventKeys.Add(packet.Payload);
+            }
+            catch (JsonException) { }
+        }
+    }
+
+    private void Persist(AttendanceUdpPacket packet)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_historyPath)!);
+            File.AppendAllText(_historyPath, JsonSerializer.Serialize(packet) + Environment.NewLine);
+        }
+        catch (IOException) { /* UDP monitoring must stay available if storage is temporarily unavailable. */ }
     }
 
     private static string GetLocalIPv4Address()
