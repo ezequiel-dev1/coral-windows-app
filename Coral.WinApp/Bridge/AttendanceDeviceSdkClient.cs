@@ -116,7 +116,14 @@ public sealed class AttendanceDeviceSdkClient
     private static int GetUserCount(DeviceConnection connection, ref Device device)
     {
         object data = new object();
-        if (!connection.GetProperty(DeviceProperty.Status, new object(), ref device, ref data)) throw new InvalidOperationException("El lector no devolvió el estado del dispositivo.");
+        if (!connection.GetProperty(DeviceProperty.Status, new object(), ref device, ref data))
+        {
+            // The reader can refuse to report its status once the last user is deleted. If it still answers a basic
+            // query, the session is healthy and the reader is treated as having no users.
+            object time = new object();
+            if (connection.GetProperty(DeviceProperty.DeviceTime, new object(), ref device, ref time)) return 0;
+            throw new InvalidOperationException("El lector no devolvió el estado del dispositivo.");
+        }
         var counts = (uint[])data;
         return counts.Length > 0 ? checked((int)counts[0]) : 0;
     }
