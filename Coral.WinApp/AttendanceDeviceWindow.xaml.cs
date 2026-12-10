@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using Coral.WinApp.Bridge;
 using Coral.WinApp.Infrastructure;
 
@@ -6,18 +7,29 @@ namespace Coral.WinApp;
 
 public partial class AttendanceDeviceWindow : Window
 {
+    private readonly DispatcherTimer _udpStatusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
     public AttendanceDeviceWindow(BridgeHost bridge)
     {
         InitializeComponent();
-        DataContext = new AttendanceDeviceViewModel(bridge);
+        var viewModel = new AttendanceDeviceViewModel(bridge);
+        DataContext = viewModel;
+        _udpStatusTimer.Tick += async (_, _) => await viewModel.RefreshUdpStatusAsync();
+        Loaded += async (_, _) =>
+        {
+            await viewModel.RefreshUdpStatusAsync();
+            _udpStatusTimer.Start();
+        };
     }
+
+    private void Window_Closed(object? sender, EventArgs e) => _udpStatusTimer.Stop();
 }
 
 internal sealed class AttendanceDeviceViewModel : ObservableObject
 {
     private readonly BridgeHost _bridge;
     private bool _enabled;
-    private string _name = "Reloj de asistencia", _ip = "", _port = "5500", _udpListenPort = "5055", _status = "Configura la IP del lector y el puerto UDP donde Coral recibirá los eventos.";
+    private string _name = "Reloj de asistencia", _ip = "192.168.86.102", _port = "5500", _udpListenPort = "5055", _status = "Configura la IP del lector y el puerto UDP donde Coral recibirá los eventos.", _packetLog = "Aún no hay paquetes UDP recibidos.";
     private bool _listenForRealtimeEvents;
 
     public AttendanceDeviceViewModel(BridgeHost bridge)
@@ -26,7 +38,7 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
         var settings = bridge.GetAttendanceDeviceOptions();
         _enabled = settings.Enabled;
         _name = settings.Name;
-        _ip = settings.Ip;
+        _ip = string.IsNullOrWhiteSpace(settings.Ip) ? "192.168.86.102" : settings.Ip;
         _port = settings.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _listenForRealtimeEvents = settings.ListenForRealtimeEvents;
         _udpListenPort = settings.UdpListenPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -42,6 +54,7 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
     public bool ListenForRealtimeEvents { get => _listenForRealtimeEvents; set => SetProperty(ref _listenForRealtimeEvents, value); }
     public string UdpListenPort { get => _udpListenPort; set => SetProperty(ref _udpListenPort, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string PacketLog { get => _packetLog; private set => SetProperty(ref _packetLog, value); }
     public AsyncRelayCommand TestConnectionCommand { get; }
     public AsyncRelayCommand RefreshUdpStatusCommand { get; }
     public AsyncRelayCommand SaveCommand { get; }
@@ -64,9 +77,13 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
         catch (Exception ex) { Status = $"No se pudo conectar a {Ip}:{port}. {ex.Message}"; }
     }
 
-    private Task RefreshUdpStatusAsync()
+    public Task RefreshUdpStatusAsync()
     {
         var listener = _bridge.GetAttendanceUdpListenerStatus();
+        var packets = _bridge.GetAttendanceUdpPackets();
+        PacketLog = packets.Count == 0
+            ? "Aún no hay paquetes UDP recibidos."
+            : string.Join("\n\n", packets.Select(packet => $"{packet.ReceivedAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}  {packet.Source}  ({packet.Length} bytes)\n{packet.Payload}"));
         Status = listener.IsListening
             ? $"Escuchando UDP en el puerto {listener.Port}. Paquetes recibidos: {listener.ReceivedPacketCount}. Último origen: {listener.LastSource ?? "ninguno"}."
             : listener.Error is null

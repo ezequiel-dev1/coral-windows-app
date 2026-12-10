@@ -6,7 +6,7 @@ public sealed class BridgeOptions { public HttpOptions Http { get; init; } = new
 public sealed class HttpOptions { public string Address { get; init; } = "127.0.0.1"; public int Port { get; init; } = 8765; }
 public sealed class PrinterOptions { public PrinterEndpoint Kitchen { get; init; } = new(); public PrinterEndpoint Register { get; init; } = new(); }
 public sealed class PrinterEndpoint { public string Ip { get; init; } = "127.0.0.1"; public int Port { get; init; } = 9100; public int DrawerPin { get; init; } }
-public sealed class AttendanceDeviceOptions { public bool Enabled { get; init; } public string Name { get; init; } = "Reloj de asistencia"; public string Ip { get; init; } = ""; public int Port { get; init; } = 5500; public bool ListenForRealtimeEvents { get; init; } public int UdpListenPort { get; init; } = 5055; }
+public sealed class AttendanceDeviceOptions { public bool Enabled { get; init; } public string Name { get; init; } = "Reloj de asistencia"; public string Ip { get; init; } = "192.168.86.102"; public int Port { get; init; } = 5500; public bool ListenForRealtimeEvents { get; init; } = true; public int UdpListenPort { get; init; } = 5055; }
 public sealed class TimeoutOptions { public int ConnectSeconds { get; init; } = 3; public int RetryWindowSeconds { get; init; } = 120; public int WriteSeconds { get; init; } = 5; }
 public sealed class UpdateOptions { public string ManifestUrl { get; init; } = "https://updates.coral.restaurant/windows/stable.json"; }
 

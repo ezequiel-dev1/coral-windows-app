@@ -40,7 +40,7 @@ For a Realand reader that uses real-time UDP push, open **Coral > Dispositivos >
 
 After Coral reports that it is listening, configure the reader's **Server IP** with the Windows computer's LAN address and its **Server Port No.** with the configured UDP port. Enable the reader's real-time log push setting. Keep the Windows computer on the same LAN and give it a stable address or DHCP reservation.
 
-This release only confirms and counts incoming UDP packets; it does not parse, store, or upload attendance records, and it never receives fingerprint templates.
+The attendance window displays the latest UDP packets in memory as readable text or hexadecimal data. It does not yet parse, store, or upload attendance records. Packet history is cleared when Coral exits; fingerprint templates are not requested or processed.
 
 ## Coral Admin origins
 

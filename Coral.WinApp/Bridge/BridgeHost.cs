@@ -62,6 +62,7 @@ public sealed class BridgeHost : IAsyncDisposable
 
     public AttendanceDeviceOptions GetAttendanceDeviceOptions() => Options().AttendanceDevice;
     public AttendanceUdpListenerStatus GetAttendanceUdpListenerStatus() => _attendanceUdpListener?.Status ?? new AttendanceUdpListenerStatus(false, Options().AttendanceDevice.UdpListenPort, 0, null, null, null);
+    public IReadOnlyList<AttendanceUdpPacket> GetAttendanceUdpPackets() => _attendanceUdpListener?.Packets ?? [];
 
     /// <summary>Safely verifies a TCP listener without sending a device command or reading biometric data.</summary>
     public static async Task TestAttendanceDeviceConnectionAsync(string ip, int port, CancellationToken cancellationToken = default)
@@ -119,7 +120,7 @@ public sealed class BridgeHost : IAsyncDisposable
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"\", \"Port\": 5500, \"ListenForRealtimeEvents\": false, \"UdpListenPort\": 5055 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
+        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"192.168.86.102\", \"Port\": 5500, \"ListenForRealtimeEvents\": true, \"UdpListenPort\": 5055 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
     }
 
     private void MigrateSettings()
@@ -141,9 +142,14 @@ public sealed class BridgeHost : IAsyncDisposable
 
             if (settings["AttendanceDevice"] is JsonObject attendance)
             {
+                if (attendance["Ip"] is JsonValue ipValue && ipValue.TryGetValue<string>(out var ip) && string.IsNullOrWhiteSpace(ip))
+                {
+                    attendance["Ip"] = "192.168.86.102";
+                    changed = true;
+                }
                 if (attendance["ListenForRealtimeEvents"] is null)
                 {
-                    attendance["ListenForRealtimeEvents"] = false;
+                    attendance["ListenForRealtimeEvents"] = true;
                     changed = true;
                 }
                 if (attendance["UdpListenPort"] is null)

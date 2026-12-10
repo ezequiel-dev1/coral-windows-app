@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 
 namespace Coral.WinApp.Bridge;
 
@@ -11,13 +12,17 @@ public readonly record struct AttendanceUdpListenerStatus(
     string? LastSource,
     string? Error);
 
+public readonly record struct AttendanceUdpPacket(DateTimeOffset ReceivedAt, string Source, int Length, string Payload);
+
 /// <summary>
 /// Receives Realand real-time attendance datagrams. Packet contents are deliberately not retained
 /// until the vendor protocol is validated, preventing accidental collection of biometric data.
 /// </summary>
 public sealed class AttendanceUdpListener : IAsyncDisposable
 {
+    private const int MaximumRetainedPackets = 200;
     private readonly object _gate = new();
+    private readonly Queue<AttendanceUdpPacket> _packets = new();
     private UdpClient? _client;
     private CancellationTokenSource? _cancellation;
     private Task? _receiveTask;
@@ -26,6 +31,11 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
     public AttendanceUdpListenerStatus Status
     {
         get { lock (_gate) return _status; }
+    }
+
+    public IReadOnlyList<AttendanceUdpPacket> Packets
+    {
+        get { lock (_gate) return _packets.ToArray(); }
     }
 
     public void Start(int port)
@@ -56,6 +66,8 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
                 var received = await client.ReceiveAsync(cancellationToken);
                 lock (_gate)
                 {
+                    _packets.Enqueue(new AttendanceUdpPacket(DateTimeOffset.UtcNow, received.RemoteEndPoint.ToString(), received.Buffer.Length, FormatPayload(received.Buffer)));
+                    while (_packets.Count > MaximumRetainedPackets) _packets.Dequeue();
                     _status = _status with
                     {
                         ReceivedPacketCount = _status.ReceivedPacketCount + 1,
@@ -72,6 +84,13 @@ public sealed class AttendanceUdpListener : IAsyncDisposable
         {
             lock (_gate) _status = _status with { IsListening = false, Error = ex.Message };
         }
+    }
+
+    private static string FormatPayload(byte[] payload)
+    {
+        var text = Encoding.UTF8.GetString(payload);
+        if (text.All(character => !char.IsControl(character) || character is '\r' or '\n' or '\t')) return text;
+        return Convert.ToHexString(payload);
     }
 
     public async ValueTask DisposeAsync()
