@@ -17,7 +17,8 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
 {
     private readonly BridgeHost _bridge;
     private bool _enabled;
-    private string _name = "Reloj de asistencia", _ip = "", _port = "4370", _status = "Configura la dirección IP que aparece en el menú de red del lector.";
+    private string _name = "Reloj de asistencia", _ip = "", _port = "5500", _udpListenPort = "5055", _status = "Configura la IP del lector y el puerto UDP donde Coral recibirá los eventos.";
+    private bool _listenForRealtimeEvents;
 
     public AttendanceDeviceViewModel(BridgeHost bridge)
     {
@@ -27,7 +28,10 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
         _name = settings.Name;
         _ip = settings.Ip;
         _port = settings.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _listenForRealtimeEvents = settings.ListenForRealtimeEvents;
+        _udpListenPort = settings.UdpListenPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         TestConnectionCommand = new AsyncRelayCommand(TestConnectionAsync, () => Enabled);
+        RefreshUdpStatusCommand = new AsyncRelayCommand(RefreshUdpStatusAsync);
         SaveCommand = new AsyncRelayCommand(SaveAsync);
     }
 
@@ -35,8 +39,11 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
     public string Name { get => _name; set => SetProperty(ref _name, value); }
     public string Ip { get => _ip; set => SetProperty(ref _ip, value); }
     public string Port { get => _port; set => SetProperty(ref _port, value); }
+    public bool ListenForRealtimeEvents { get => _listenForRealtimeEvents; set => SetProperty(ref _listenForRealtimeEvents, value); }
+    public string UdpListenPort { get => _udpListenPort; set => SetProperty(ref _udpListenPort, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public AsyncRelayCommand TestConnectionCommand { get; }
+    public AsyncRelayCommand RefreshUdpStatusCommand { get; }
     public AsyncRelayCommand SaveCommand { get; }
 
     private bool TryGetEndpoint(out int port)
@@ -57,13 +64,24 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
         catch (Exception ex) { Status = $"No se pudo conectar a {Ip}:{port}. {ex.Message}"; }
     }
 
+    private Task RefreshUdpStatusAsync()
+    {
+        var listener = _bridge.GetAttendanceUdpListenerStatus();
+        Status = listener.IsListening
+            ? $"Escuchando UDP en el puerto {listener.Port}. Paquetes recibidos: {listener.ReceivedPacketCount}. Último origen: {listener.LastSource ?? "ninguno"}."
+            : listener.Error is null
+                ? $"El receptor UDP no está activo. Guarda la configuración y reinicia Coral para escuchar en el puerto {listener.Port}."
+                : $"El receptor UDP no pudo iniciarse: {listener.Error}";
+        return Task.CompletedTask;
+    }
+
     private Task SaveAsync()
     {
         if (Enabled && !TryGetEndpoint(out _)) return Task.CompletedTask;
         try
         {
-            _bridge.SaveAttendanceDeviceOptions(new AttendanceDeviceOptions { Enabled = Enabled, Name = Name.Trim() is { Length: > 0 } name ? name : "Reloj de asistencia", Ip = Ip.Trim(), Port = int.TryParse(Port, out var port) ? port : 4370 });
-            Status = "Configuración guardada. Se aplicará al reiniciar Coral.";
+            _bridge.SaveAttendanceDeviceOptions(new AttendanceDeviceOptions { Enabled = Enabled, Name = Name.Trim() is { Length: > 0 } name ? name : "Reloj de asistencia", Ip = Ip.Trim(), Port = int.TryParse(Port, out var port) ? port : 5500, ListenForRealtimeEvents = ListenForRealtimeEvents, UdpListenPort = int.TryParse(UdpListenPort, out var udpPort) ? udpPort : 5055 });
+            Status = "Configuración guardada. Reinicia Coral para aplicar el receptor UDP.";
         }
         catch (Exception ex) { Status = $"No se pudo guardar la configuración. {ex.Message}"; }
         return Task.CompletedTask;

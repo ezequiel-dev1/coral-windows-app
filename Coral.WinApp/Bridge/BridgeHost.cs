@@ -17,6 +17,7 @@ public sealed class BridgeHost : IAsyncDisposable
     private const string UatAdminOrigin = "https://admin-uat.coral.restaurant";
     private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     private WebApplication? _application;
+    private AttendanceUdpListener? _attendanceUdpListener;
     public bool IsRunning => _application is not null;
     public UpdateOptions UpdateOptions => Options().Updates;
     public string SettingsPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Coral", "PrinterBridge", "settings.json");
@@ -39,6 +40,11 @@ public sealed class BridgeHost : IAsyncDisposable
         ConfigureRoutes(application, options);
         await application.StartAsync(cancellationToken);
         _application = application;
+        if (options.AttendanceDevice.Enabled && options.AttendanceDevice.ListenForRealtimeEvents)
+        {
+            _attendanceUdpListener = new AttendanceUdpListener();
+            _attendanceUdpListener.Start(options.AttendanceDevice.UdpListenPort);
+        }
     }
 
     public async Task TestConnectionAsync(PrinterTarget target, CancellationToken cancellationToken = default) => await Coordinator().ExecuteAsync(target, ReadOnlyMemory<byte>.Empty, cancellationToken);
@@ -55,6 +61,7 @@ public sealed class BridgeHost : IAsyncDisposable
     }
 
     public AttendanceDeviceOptions GetAttendanceDeviceOptions() => Options().AttendanceDevice;
+    public AttendanceUdpListenerStatus GetAttendanceUdpListenerStatus() => _attendanceUdpListener?.Status ?? new AttendanceUdpListenerStatus(false, Options().AttendanceDevice.UdpListenPort, 0, null, null, null);
 
     /// <summary>Safely verifies a TCP listener without sending a device command or reading biometric data.</summary>
     public static async Task TestAttendanceDeviceConnectionAsync(string ip, int port, CancellationToken cancellationToken = default)
@@ -69,7 +76,7 @@ public sealed class BridgeHost : IAsyncDisposable
 
     public void SaveAttendanceDeviceOptions(AttendanceDeviceOptions device)
     {
-        if (device.Enabled && (!IPAddress.TryParse(device.Ip, out _) || device.Port is < 1 or > 65535)) throw new ArgumentException("Ingresa una dirección IP y un puerto válidos.");
+        if (device.Enabled && (!IPAddress.TryParse(device.Ip, out _) || device.Port is < 1 or > 65535 || device.UdpListenPort is < 1 or > 65535)) throw new ArgumentException("Ingresa una dirección IP y puertos válidos.");
         var settings = JsonNode.Parse(File.ReadAllText(SettingsPath))?.AsObject() ?? throw new InvalidOperationException("No se pudo leer la configuración local.");
         settings["AttendanceDevice"] = JsonSerializer.SerializeToNode(device);
         File.WriteAllText(SettingsPath, settings.ToJsonString(IndentedJsonOptions) + Environment.NewLine);
@@ -77,6 +84,11 @@ public sealed class BridgeHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_attendanceUdpListener is not null)
+        {
+            await _attendanceUdpListener.DisposeAsync();
+            _attendanceUdpListener = null;
+        }
         if (_application is null) return;
         await _application.StopAsync();
         await _application.DisposeAsync();
@@ -103,14 +115,14 @@ public sealed class BridgeHost : IAsyncDisposable
     {
         if (File.Exists(SettingsPath))
         {
-            AddMissingSupportedOrigins();
+            MigrateSettings();
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"\", \"Port\": 4370 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
+        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"\", \"Port\": 5500, \"ListenForRealtimeEvents\": false, \"UdpListenPort\": 5055 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
     }
 
-    private void AddMissingSupportedOrigins()
+    private void MigrateSettings()
     {
         try
         {
@@ -125,6 +137,21 @@ public sealed class BridgeHost : IAsyncDisposable
                 if (origins.Any(value => value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var configuredOrigin) && string.Equals(configuredOrigin, origin, StringComparison.Ordinal))) continue;
                 origins.Add(origin);
                 changed = true;
+            }
+
+            if (settings["AttendanceDevice"] is JsonObject attendance)
+            {
+                if (attendance["ListenForRealtimeEvents"] is null)
+                {
+                    attendance["ListenForRealtimeEvents"] = false;
+                    changed = true;
+                }
+                if (attendance["UdpListenPort"] is null)
+                {
+                    if (attendance["Port"] is JsonValue portValue && portValue.TryGetValue<int>(out var port) && port == 4370) attendance["Port"] = 5500;
+                    attendance["UdpListenPort"] = 5055;
+                    changed = true;
+                }
             }
 
             if (changed) File.WriteAllText(SettingsPath, settings.ToJsonString(IndentedJsonOptions) + Environment.NewLine);

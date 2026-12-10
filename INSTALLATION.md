@@ -34,6 +34,14 @@ Sign out and sign back in to the Surface, or restart it. The background bridge r
 
 Open **Coral** from Start and use the **Printers** tab to run a connection check and print a test receipt for each printer.
 
+## Attendance reader UDP listener
+
+For a Realand reader that uses real-time UDP push, open **Coral > Dispositivos > Reloj de asistencia** and enable **Escuchar eventos UDP en tiempo real**. Use the reader's device IP and communication port, then set the local UDP port to the reader's configured server port (normally `5055`). Save and restart Coral before changing the reader.
+
+After Coral reports that it is listening, configure the reader's **Server IP** with the Windows computer's LAN address and its **Server Port No.** with the configured UDP port. Enable the reader's real-time log push setting. Keep the Windows computer on the same LAN and give it a stable address or DHCP reservation.
+
+This release only confirms and counts incoming UDP packets; it does not parse, store, or upload attendance records, and it never receives fingerprint templates.
+
 ## Coral Admin origins
 
 The bridge accepts requests from both production and UAT Coral Admin:
