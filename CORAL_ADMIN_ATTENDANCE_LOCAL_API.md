@@ -189,7 +189,7 @@ Constraints:
 - `userId` must be a positive integer.
 - `name` must be 1–32 characters after trimming.
 
-This writes only the non-biometric user profile to the reader. It does **not** capture, upload, download, or store a fingerprint.
+This writes only the non-biometric user profile to the reader and always assigns the device's normal `general_user` privilege. It does **not** capture, upload, download, or store a fingerprint.
 
 After a successful response, Coral Admin must instruct an authorized on-site operator to enroll the fingerprint at the physical reader using the same user ID. The supplied vendor SDK has no verified command to start a live fingerprint scan remotely.
 

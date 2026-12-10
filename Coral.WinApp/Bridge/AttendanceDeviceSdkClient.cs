@@ -59,8 +59,10 @@ public sealed class AttendanceDeviceSdkClient
     public Task<AttendanceDeviceUser> ProvisionUserAsync(ulong userId, string name) => Task.Run(() => WithConnection((connection, device) =>
     {
         if (userId == 0 || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 32) throw new ArgumentException("El ID debe ser mayor que cero y el nombre debe tener entre 1 y 32 caracteres.");
-        var user = new Riss.Devices.User { DIN = userId, UserName = name.Trim() };
+        const int generalUserPrivilege = 1;
+        var user = new Riss.Devices.User { DIN = userId, UserName = name.Trim(), Privilege = generalUserPrivilege };
         if (!connection.SetProperty(UserProperty.UserName, new object(), user, new object())) throw new InvalidOperationException("El lector rechazó el perfil del usuario.");
+        if (!connection.SetProperty(UserProperty.Privilege, new object(), user, new object())) throw new InvalidOperationException("El lector rechazó el rol del usuario.");
         return new AttendanceDeviceUser(userId.ToString(), user.UserName);
     }));
 

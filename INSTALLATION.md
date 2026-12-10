@@ -48,7 +48,7 @@ Coral Admin running in the browser on the same Windows computer can call Coral's
 
 Available protected routes are `GET /attendance/status`, `/attendance/events`, `/attendance/dashboard`, `/attendance/history`, `/attendance/users`, `/attendance/audit`, and `/attendance/events/export`; `POST /attendance/device-time/sync` synchronizes the device clock.
 
-`POST /attendance/users` accepts `{ "userId": 123, "name": "Nombre" }` and creates or updates only the non-biometric device profile. The operator must then enroll the fingerprint at the physical reader. `DELETE /attendance/users/{userId}` deletes that one user's credentials and requires an additional `X-Coral-Confirm-User-ID` header containing the same ID. There is no bulk-delete endpoint. The bridge accepts browser requests only from configured Coral Admin origins; fingerprint templates and door controls are not exposed.
+`POST /attendance/users` accepts `{ "userId": 123, "name": "Nombre" }` and creates or updates only the non-biometric device profile. Coral always assigns the device's standard `general_user` privilege. The operator must then enroll the fingerprint at the physical reader. `DELETE /attendance/users/{userId}` deletes that one user's credentials and requires an additional `X-Coral-Confirm-User-ID` header containing the same ID. There is no bulk-delete endpoint. The bridge accepts browser requests only from configured Coral Admin origins; fingerprint templates and door controls are not exposed.
 
 ## Coral Admin origins
 
