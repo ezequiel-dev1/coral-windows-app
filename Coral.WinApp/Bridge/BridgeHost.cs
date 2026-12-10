@@ -193,6 +193,18 @@ public sealed class BridgeHost : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(supplied) || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(options.AttendanceApiKey))) { await Results.Json(new ApiResult(false, "No autorizado"), statusCode: 401).ExecuteAsync(context); return; }
             await next();
         });
+        app.Use(async (context, next) =>
+        {
+            if (!context.Request.Path.StartsWithSegments("/attendance")) { await next(); return; }
+            try { await next(); }
+            catch (BadHttpRequestException ex) { await Results.Json(new ApiResult(false, "Solicitud no válida."), statusCode: ex.StatusCode).ExecuteAsync(context); }
+            catch (Exception ex) when (!context.Response.HasStarted)
+            {
+                // Answer inside the CORS middleware so the browser can read the error instead of reporting a CORS failure.
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Attendance").LogError(ex, "Falló la solicitud {Method} {Path}", context.Request.Method, context.Request.Path.Value);
+                await Results.Json(new ApiResult(false, ex.Message), statusCode: 500).ExecuteAsync(context);
+            }
+        });
         app.MapGet("/status", () => Results.Json(new ApiResult(true, "Puente en ejecución")));
         app.MapPost("/print/test", async (HttpContext context, PrintCoordinator coordinator) => await Execute(context, coordinator, await TargetFromBody(context.Request), target => EscPosRenderer.TestReceipt(target.ToString())));
         app.MapPost("/drawer/open", async (HttpContext context, PrintCoordinator coordinator) => await Execute(context, coordinator, (true, PrinterTarget.Register), _ => EscPosRenderer.DrawerPulse(options.Printers.Register.DrawerPin)));
