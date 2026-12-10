@@ -23,4 +23,10 @@
   <ItemGroup>
     <PackageReference Include="ModernWpfUI" Version="0.9.6" />
   </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Riss.Devices">
+      <HintPath>ThirdParty\Realand\Riss.Devices.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
 </Project>

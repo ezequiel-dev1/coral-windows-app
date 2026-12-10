@@ -29,7 +29,7 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
 {
     private readonly BridgeHost _bridge;
     private bool _enabled;
-    private string _name = "Reloj de asistencia", _ip = "192.168.86.102", _port = "5500", _udpListenPort = "5055", _status = "Configura la IP del lector y el puerto UDP donde Coral recibirá los eventos.", _packetLog = "Aún no hay paquetes UDP recibidos.";
+    private string _name = "Reloj de asistencia", _ip = "192.168.86.102", _port = "5500", _udpListenPort = "5055", _status = "Configura la IP del lector y el puerto UDP donde Coral recibirá los eventos.", _packetLog = "Aún no hay eventos UDP decodificados.";
     private bool _listenForRealtimeEvents;
 
     public AttendanceDeviceViewModel(BridgeHost bridge)
@@ -82,8 +82,8 @@ internal sealed class AttendanceDeviceViewModel : ObservableObject
         var listener = _bridge.GetAttendanceUdpListenerStatus();
         var packets = _bridge.GetAttendanceUdpPackets();
         PacketLog = packets.Count == 0
-            ? "Aún no hay paquetes UDP recibidos."
-            : string.Join("\n\n", packets.Select(packet => $"{packet.ReceivedAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}  {packet.Source}  ({packet.Length} bytes)\n{packet.Payload}"));
+            ? "Aún no hay eventos UDP decodificados."
+            : string.Join("\n\n", packets.Select(packet => $"{packet.ReceivedAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}  {packet.Source}\n{packet.Payload}"));
         Status = listener.IsListening
             ? $"Escuchando UDP en el puerto {listener.Port}. Paquetes recibidos: {listener.ReceivedPacketCount}. Último origen: {listener.LastSource ?? "ninguno"}."
             : listener.Error is null
