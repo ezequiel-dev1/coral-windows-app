@@ -18,8 +18,8 @@ public sealed class AttendanceDeviceSdkClient
         var time = Get<DateTime>(connection, ref device, DeviceProperty.DeviceTime, new object());
         var attendance = GetCount(connection, ref device, DeviceProperty.AttRecordsCount);
         var audit = GetCount(connection, ref device, DeviceProperty.ManagementRecordsCount);
-        var users = Get<List<Riss.Devices.User>>(connection, ref device, DeviceProperty.Enrolls, (ulong)0);
-        return new AttendanceDeviceDashboard(time, attendance, audit, users.Count);
+        var users = GetUserCount(connection, ref device);
+        return new AttendanceDeviceDashboard(time, attendance, audit, users);
     }));
 
     public Task<DateTime> SynchronizeTimeAsync() => Task.Run(() => WithConnection((connection, device) =>
@@ -42,7 +42,13 @@ public sealed class AttendanceDeviceSdkClient
 
     public Task<IReadOnlyList<AttendanceDeviceUser>> GetUsersAsync() => Task.Run(() => WithConnection((connection, device) =>
     {
-        var users = Get<List<Riss.Devices.User>>(connection, ref device, DeviceProperty.Enrolls, (ulong)0);
+        object data = new object();
+        if (!connection.GetProperty(DeviceProperty.Enrolls, (ulong)0, ref device, ref data))
+        {
+            if (GetUserCount(connection, ref device) == 0) return (IReadOnlyList<AttendanceDeviceUser>)[];
+            throw new InvalidOperationException("El lector no devolvió Enrolls.");
+        }
+        var users = (List<Riss.Devices.User>)data;
         return (IReadOnlyList<AttendanceDeviceUser>)users.Select(user => new AttendanceDeviceUser(user.DIN.ToString(), user.UserName ?? "")).ToArray();
     }));
 
@@ -105,6 +111,14 @@ public sealed class AttendanceDeviceSdkClient
             return (int)range;
         }
         finally { connection.SetProperty(DeviceProperty.Enable, ignored, device, 0L); }
+    }
+
+    private static int GetUserCount(DeviceConnection connection, ref Device device)
+    {
+        object data = new object();
+        if (!connection.GetProperty(DeviceProperty.Status, new object(), ref device, ref data)) throw new InvalidOperationException("El lector no devolvió el estado del dispositivo.");
+        var counts = (uint[])data;
+        return counts.Length > 0 ? checked((int)counts[0]) : 0;
     }
 
     public static string DescribeStatus(int value) => value switch { 0 => "Registro", 1 => "Entrada", 2 => "Salida", 3 => "Entrada de cliente", 4 => "Salida de cliente", 5 => "Salida", 6 => "Regreso", _ => $"Código {value}" };
