@@ -40,7 +40,15 @@ For a Realand reader that uses real-time UDP push, open **Coral > Dispositivos >
 
 After Coral reports that it is listening, configure the reader's **Server IP** with the Windows computer's LAN address and its **Server Port No.** with the configured UDP port. Enable the reader's real-time log push setting. Keep the Windows computer on the same LAN and give it a stable address or DHCP reservation.
 
-The attendance window uses the supplied Realand ZDC2911 SDK to decode the latest UDP attendance events in memory. It does not yet store or upload attendance records. Event history is cleared when Coral exits; fingerprint templates are not requested or processed.
+The attendance window uses the supplied Realand ZDC2911 SDK to decode events, retains unique decoded events locally, and can export them to CSV. It never requests fingerprint templates.
+
+### Coral Admin local API
+
+Coral Admin running in the browser on the same Windows computer can call Coral's local API at `http://127.0.0.1:8765`. The attendance routes require the `X-Coral-Device-Key` header. Copy the per-installation pairing key from **Dispositivos > Reloj de asistencia** and store it only in the approved Coral Admin device integration. The key must not be exposed to other users or sent to the fingerprint reader.
+
+Available protected routes are `GET /attendance/status`, `/attendance/events`, `/attendance/dashboard`, `/attendance/history`, `/attendance/users`, `/attendance/audit`, and `/attendance/events/export`; `POST /attendance/device-time/sync` synchronizes the device clock.
+
+`POST /attendance/users` accepts `{ "userId": 123, "name": "Nombre" }` and creates or updates only the non-biometric device profile. The operator must then enroll the fingerprint at the physical reader. `DELETE /attendance/users/{userId}` deletes that one user's credentials and requires an additional `X-Coral-Confirm-User-ID` header containing the same ID. There is no bulk-delete endpoint. The bridge accepts browser requests only from configured Coral Admin origins; fingerprint templates and door controls are not exposed.
 
 ## Coral Admin origins
 

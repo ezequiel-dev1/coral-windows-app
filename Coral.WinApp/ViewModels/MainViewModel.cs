@@ -1,5 +1,6 @@
 using Coral.WinApp.Bridge;
 using Coral.WinApp.Infrastructure;
+using System.Diagnostics;
 
 namespace Coral.WinApp.ViewModels;
 
@@ -17,6 +18,7 @@ public sealed class MainViewModel : ObservableObject
         TestKitchenPrintCommand = new AsyncRelayCommand(() => RunAsync("Kitchen", () => _bridge.TestPrintAsync(PrinterTarget.Kitchen)), () => !IsBusy && _bridge.IsRunning);
         TestRegisterConnectionCommand = new AsyncRelayCommand(() => RunAsync("Register", () => _bridge.TestConnectionAsync(PrinterTarget.Register)), () => !IsBusy && _bridge.IsRunning);
         TestRegisterPrintCommand = new AsyncRelayCommand(() => RunAsync("Register", () => _bridge.TestPrintAsync(PrinterTarget.Register)), () => !IsBusy && _bridge.IsRunning);
+        OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync, () => _bridge.IsRunning);
     }
 
     public string State { get => _state; private set => SetProperty(ref _state, value); }
@@ -33,6 +35,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand TestKitchenPrintCommand { get; }
     public AsyncRelayCommand TestRegisterConnectionCommand { get; }
     public AsyncRelayCommand TestRegisterPrintCommand { get; }
+    public AsyncRelayCommand OpenSettingsCommand { get; }
 
     public async Task RefreshAsync()
     {
@@ -76,6 +79,17 @@ public sealed class MainViewModel : ObservableObject
         finally { IsBusy = false; await RefreshAsync(); }
     }
 
+    private Task OpenSettingsAsync()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_bridge.SettingsPath}\"") { UseShellExecute = true });
+            Detail = "Se abrió la ubicación del archivo settings.json.";
+        }
+        catch (Exception ex) { Detail = $"No se pudo abrir settings.json: {ex.Message}"; }
+        return Task.CompletedTask;
+    }
+
     private void SetPrinterStatus(bool kitchenOnline, bool registerOnline)
     {
         KitchenStatus = kitchenOnline ? "Conectada" : "Sin conexión";
@@ -86,6 +100,6 @@ public sealed class MainViewModel : ObservableObject
 
     private void RaiseCommandState()
     {
-        RefreshCommand.NotifyCanExecuteChanged(); TestKitchenConnectionCommand.NotifyCanExecuteChanged(); TestKitchenPrintCommand.NotifyCanExecuteChanged(); TestRegisterConnectionCommand.NotifyCanExecuteChanged(); TestRegisterPrintCommand.NotifyCanExecuteChanged();
+        RefreshCommand.NotifyCanExecuteChanged(); TestKitchenConnectionCommand.NotifyCanExecuteChanged(); TestKitchenPrintCommand.NotifyCanExecuteChanged(); TestRegisterConnectionCommand.NotifyCanExecuteChanged(); TestRegisterPrintCommand.NotifyCanExecuteChanged(); OpenSettingsCommand.NotifyCanExecuteChanged();
     }
 }

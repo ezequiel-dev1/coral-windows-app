@@ -46,6 +46,23 @@ public sealed class AttendanceDeviceSdkClient
         return (IReadOnlyList<AttendanceDeviceUser>)users.Select(user => new AttendanceDeviceUser(user.DIN.ToString(), user.UserName ?? "")).ToArray();
     }));
 
+    /// <summary>Creates or updates the non-biometric user profile. Fingerprints are enrolled at the reader itself.</summary>
+    public Task<AttendanceDeviceUser> ProvisionUserAsync(ulong userId, string name) => Task.Run(() => WithConnection((connection, device) =>
+    {
+        if (userId == 0 || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 32) throw new ArgumentException("El ID debe ser mayor que cero y el nombre debe tener entre 1 y 32 caracteres.");
+        var user = new Riss.Devices.User { DIN = userId, UserName = name.Trim() };
+        if (!connection.SetProperty(UserProperty.UserName, new object(), user, new object())) throw new InvalidOperationException("El lector rechazó el perfil del usuario.");
+        return new AttendanceDeviceUser(userId.ToString(), user.UserName);
+    }));
+
+    /// <summary>Deletes exactly one user and its enrolled credentials. Bulk deletion is intentionally unsupported.</summary>
+    public Task DeleteUserAsync(ulong userId) => Task.Run(() => WithConnection((connection, device) =>
+    {
+        if (userId == 0) throw new ArgumentException("El ID del usuario debe ser mayor que cero.");
+        if (!connection.SetProperty(DeviceProperty.Enrolls, new object(), device, userId)) throw new InvalidOperationException("El lector rechazó la eliminación del usuario.");
+        return true;
+    }));
+
     private T WithConnection<T>(Func<DeviceConnection, Device, T> action)
     {
         if (string.IsNullOrWhiteSpace(_options.CommunicationKey)) throw new InvalidOperationException("Ingresa la clave de comunicación del lector para usar las funciones del SDK.");

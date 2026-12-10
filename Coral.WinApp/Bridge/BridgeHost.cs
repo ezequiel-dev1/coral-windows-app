@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -37,7 +39,7 @@ public sealed class BridgeHost : IAsyncDisposable
         builder.Services.AddSingleton<PrintCoordinator>();
         builder.WebHost.ConfigureKestrel(server => { server.Listen(IPAddress.Loopback, options.Http.Port); server.Limits.MaxRequestBodySize = 64 * 1024; server.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10); });
         var application = builder.Build();
-        ConfigureRoutes(application, options);
+        ConfigureRoutes(application, options, this);
         await application.StartAsync(cancellationToken);
         _application = application;
         if (options.AttendanceDevice.Enabled && options.AttendanceDevice.ListenForRealtimeEvents)
@@ -61,6 +63,7 @@ public sealed class BridgeHost : IAsyncDisposable
     }
 
     public AttendanceDeviceOptions GetAttendanceDeviceOptions() => Options().AttendanceDevice;
+    public string GetAttendanceApiKey() => Options().AttendanceApiKey;
     public AttendanceUdpListenerStatus GetAttendanceUdpListenerStatus() => _attendanceUdpListener?.Status ?? new AttendanceUdpListenerStatus(false, Options().AttendanceDevice.UdpListenPort, 0, null, null, null);
     public IReadOnlyList<AttendanceUdpPacket> GetAttendanceUdpPackets() => _attendanceUdpListener?.Packets ?? [];
 
@@ -120,7 +123,7 @@ public sealed class BridgeHost : IAsyncDisposable
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, "{\n  \"Http\": { \"Address\": \"127.0.0.1\", \"Port\": 8765 },\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"Printers\": { \"Kitchen\": { \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }, \"Register\": { \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 } },\n  \"AttendanceDevice\": { \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"192.168.86.102\", \"Port\": 5500, \"ListenForRealtimeEvents\": true, \"UdpListenPort\": 5055 },\n  \"Timeouts\": { \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 },\n  \"Updates\": { \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }\n}\n");
+        File.WriteAllText(SettingsPath, $"{{\n  \"Http\": {{ \"Address\": \"127.0.0.1\", \"Port\": 8765 }},\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"AttendanceApiKey\": \"{GenerateApiKey()}\",\n  \"Printers\": {{ \"Kitchen\": {{ \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }}, \"Register\": {{ \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 }} }},\n  \"AttendanceDevice\": {{ \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"192.168.86.102\", \"Port\": 5500, \"ListenForRealtimeEvents\": true, \"UdpListenPort\": 5055 }},\n  \"Timeouts\": {{ \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 }},\n  \"Updates\": {{ \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }}\n}}\n");
     }
 
     private void MigrateSettings()
@@ -133,6 +136,11 @@ public sealed class BridgeHost : IAsyncDisposable
             if (origins is null) return;
 
             var changed = false;
+            if (settings["AttendanceApiKey"] is not JsonValue keyValue || !keyValue.TryGetValue<string>(out var key) || key.Length < 32)
+            {
+                settings["AttendanceApiKey"] = GenerateApiKey();
+                changed = true;
+            }
             foreach (var origin in new[] { ProductionAdminOrigin, UatAdminOrigin })
             {
                 if (origins.Any(value => value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var configuredOrigin) && string.Equals(configuredOrigin, origin, StringComparison.Ordinal))) continue;
@@ -168,14 +176,21 @@ public sealed class BridgeHost : IAsyncDisposable
         }
     }
 
-    private static void ConfigureRoutes(WebApplication app, BridgeOptions options)
+    private static void ConfigureRoutes(WebApplication app, BridgeOptions options, BridgeHost host)
     {
         app.Use(async (context, next) =>
         {
             var origin = context.Request.Headers.Origin.FirstOrDefault();
             if (origin is not null && !options.AllowedOrigins.Contains(origin, StringComparer.Ordinal)) { await Results.Json(new ApiResult(false, "Origen no permitido"), statusCode: 403).ExecuteAsync(context); return; }
-            if (origin is not null) { context.Response.Headers.AccessControlAllowOrigin = origin; context.Response.Headers.Vary = "Origin"; context.Response.Headers.AccessControlAllowMethods = "GET, POST, OPTIONS"; context.Response.Headers.AccessControlAllowHeaders = "Content-Type"; context.Response.Headers.Append("Access-Control-Allow-Private-Network", "true"); context.Response.Headers.AccessControlMaxAge = "600"; }
+            if (origin is not null) { context.Response.Headers.AccessControlAllowOrigin = origin; context.Response.Headers.Vary = "Origin"; context.Response.Headers.AccessControlAllowMethods = "GET, POST, DELETE, OPTIONS"; context.Response.Headers.AccessControlAllowHeaders = "Content-Type, X-Coral-Device-Key, X-Coral-Confirm-User-ID"; context.Response.Headers.Append("Access-Control-Allow-Private-Network", "true"); context.Response.Headers.AccessControlMaxAge = "600"; }
             if (HttpMethods.IsOptions(context.Request.Method)) { context.Response.StatusCode = 204; return; }
+            await next();
+        });
+        app.Use(async (context, next) =>
+        {
+            if (!context.Request.Path.StartsWithSegments("/attendance")) { await next(); return; }
+            var supplied = context.Request.Headers["X-Coral-Device-Key"].ToString();
+            if (string.IsNullOrWhiteSpace(supplied) || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(options.AttendanceApiKey))) { await Results.Json(new ApiResult(false, "No autorizado"), statusCode: 401).ExecuteAsync(context); return; }
             await next();
         });
         app.MapGet("/status", () => Results.Json(new ApiResult(true, "Puente en ejecución")));
@@ -186,7 +201,30 @@ public sealed class BridgeHost : IAsyncDisposable
             try { using var body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted); if (!PrintJobParser.TryParse(body.RootElement, out var job, out var error)) return Results.Json(new ApiResult(false, error), statusCode: 400); return await Execute(context, coordinator, (true, job!.Printer), _ => EscPosRenderer.Render(job)); }
             catch (JsonException) { return Results.Json(new ApiResult(false, "El cuerpo debe ser JSON válido"), statusCode: 400); }
         });
+        app.MapGet("/attendance/status", () => Results.Json(new { Listener = host.GetAttendanceUdpListenerStatus(), Events = host.GetAttendanceUdpPackets().Count }));
+        app.MapGet("/attendance/events", () => Results.Json(host.GetAttendanceUdpPackets()));
+        app.MapGet("/attendance/dashboard", async () => Results.Json(await new AttendanceDeviceSdkClient(options.AttendanceDevice).GetDashboardAsync()));
+        app.MapGet("/attendance/history", async (DateTime? from, DateTime? to) => Results.Json(await new AttendanceDeviceSdkClient(options.AttendanceDevice).GetAttendanceHistoryAsync(from ?? new DateTime(2010, 1, 1), to ?? new DateTime(2099, 12, 31, 23, 59, 59))));
+        app.MapGet("/attendance/users", async () => Results.Json(await new AttendanceDeviceSdkClient(options.AttendanceDevice).GetUsersAsync()));
+        app.MapGet("/attendance/audit", async (DateTime? from, DateTime? to) => Results.Json(await new AttendanceDeviceSdkClient(options.AttendanceDevice).GetAuditHistoryAsync(from ?? new DateTime(2010, 1, 1), to ?? new DateTime(2099, 12, 31, 23, 59, 59))));
+        app.MapPost("/attendance/device-time/sync", async () => Results.Json(new { DeviceTime = await new AttendanceDeviceSdkClient(options.AttendanceDevice).SynchronizeTimeAsync() }));
+        app.MapPost("/attendance/users", async (AttendanceUserRequest request) =>
+        {
+            if (request.UserId == 0 || string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 32) return Results.Json(new ApiResult(false, "UserId debe ser mayor que cero y Name debe tener entre 1 y 32 caracteres."), statusCode: 400);
+            var user = await new AttendanceDeviceSdkClient(options.AttendanceDevice).ProvisionUserAsync(request.UserId, request.Name);
+            return Results.Json(user, statusCode: 201);
+        });
+        app.MapDelete("/attendance/users/{userId:long}", async (long userId, HttpRequest request) =>
+        {
+            if (userId <= 0 || request.Headers["X-Coral-Confirm-User-ID"].ToString() != userId.ToString(System.Globalization.CultureInfo.InvariantCulture)) return Results.Json(new ApiResult(false, "Confirma la eliminación con X-Coral-Confirm-User-ID igual al ID del usuario."), statusCode: 400);
+            await new AttendanceDeviceSdkClient(options.AttendanceDevice).DeleteUserAsync((ulong)userId);
+            return Results.Json(new ApiResult(true, "Usuario eliminado del lector."));
+        });
+        app.MapGet("/attendance/events/export", () => Results.Text(ToAttendanceCsv(host.GetAttendanceUdpPackets()), "text/csv", Encoding.UTF8));
     }
+
+    private static string ToAttendanceCsv(IReadOnlyList<AttendanceUdpPacket> packets) => "ReceivedAt,Source,Event\r\n" + string.Join("\r\n", packets.Select(packet => $"{packet.ReceivedAt:O},\"{packet.Source.Replace("\"", "\"\"")}\",\"{packet.Payload.Replace("\n", " | ").Replace("\"", "\"\"")}\""));
+    private static string GenerateApiKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     private static async Task<IResult> Execute(HttpContext context, PrintCoordinator coordinator, (bool Valid, PrinterTarget Target) parsed, Func<PrinterTarget, byte[]> render)
     {

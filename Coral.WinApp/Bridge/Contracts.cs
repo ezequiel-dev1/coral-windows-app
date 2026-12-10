@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace Coral.WinApp.Bridge;
 
 public sealed record ApiResult(bool Ok, string Message);
+public sealed record AttendanceUserRequest(ulong UserId, string Name);
 public enum PrinterTarget { Kitchen, Register }
 public enum TextAlign { Left, Center, Right }
 public sealed record PrintLine(string Text, TextAlign Align = TextAlign.Left, bool Bold = false, bool Underline = false, int Size = 1);
