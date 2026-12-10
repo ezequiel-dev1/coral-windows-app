@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +15,7 @@ public sealed class BridgeHost : IAsyncDisposable
 {
     private const string ProductionAdminOrigin = "https://admin.coral.restaurant";
     private const string UatAdminOrigin = "https://admin-uat.coral.restaurant";
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     private WebApplication? _application;
     public bool IsRunning => _application is not null;
     public UpdateOptions UpdateOptions => Options().Updates;
@@ -70,7 +72,7 @@ public sealed class BridgeHost : IAsyncDisposable
         if (device.Enabled && (!IPAddress.TryParse(device.Ip, out _) || device.Port is < 1 or > 65535)) throw new ArgumentException("Ingresa una dirección IP y un puerto válidos.");
         var settings = JsonNode.Parse(File.ReadAllText(SettingsPath))?.AsObject() ?? throw new InvalidOperationException("No se pudo leer la configuración local.");
         settings["AttendanceDevice"] = JsonSerializer.SerializeToNode(device);
-        File.WriteAllText(SettingsPath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        File.WriteAllText(SettingsPath, settings.ToJsonString(IndentedJsonOptions) + Environment.NewLine);
     }
 
     public async ValueTask DisposeAsync()
@@ -125,7 +127,7 @@ public sealed class BridgeHost : IAsyncDisposable
                 changed = true;
             }
 
-            if (changed) File.WriteAllText(SettingsPath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+            if (changed) File.WriteAllText(SettingsPath, settings.ToJsonString(IndentedJsonOptions) + Environment.NewLine);
         }
         catch (JsonException)
         {
