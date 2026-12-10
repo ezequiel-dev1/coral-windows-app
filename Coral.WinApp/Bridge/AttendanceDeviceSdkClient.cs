@@ -97,7 +97,13 @@ public sealed class AttendanceDeviceSdkClient
     {
         object ignored = new object();
         connection.SetProperty(DeviceProperty.Enable, ignored, device, 1L);
-        try { return Get<int>(connection, ref device, property, false); }
+        try
+        {
+            // ZDC2911 count properties require the same [from, to] value used for record retrieval.
+            object range = new List<DateTime> { new(2010, 1, 1), new(2099, 12, 31, 23, 59, 59) };
+            if (!connection.GetProperty(property, false, ref device, ref range)) throw new InvalidOperationException($"El lector no devolvió {property}.");
+            return (int)range;
+        }
         finally { connection.SetProperty(DeviceProperty.Enable, ignored, device, 0L); }
     }
 
