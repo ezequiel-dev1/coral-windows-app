@@ -18,6 +18,7 @@
     <Resource Include="Assets\Coral.ico" />
     <Resource Include="Assets\CoralBrandIcon.png" />
     <Resource Include="Assets\CoralBrandHorizontal.png" />
+    <EmbeddedResource Include="Assets\CoralTicketLogo.png" LogicalName="CoralTicketLogo.png" />
     <Content Include="..\INSTALLATION.md" Link="INSTALLATION.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
