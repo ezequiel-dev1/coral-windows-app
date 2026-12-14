@@ -117,6 +117,7 @@ public sealed class BridgeHost : IAsyncDisposable
     }, cancellationToken);
     private void EnsureSettingsFile()
     {
+        GrantUsersAccessWhenElevated();
         if (File.Exists(SettingsPath))
         {
             MigrateSettings();
@@ -126,6 +127,23 @@ public sealed class BridgeHost : IAsyncDisposable
         File.WriteAllText(SettingsPath, $"{{\n  \"Http\": {{ \"Address\": \"127.0.0.1\", \"Port\": 8765 }},\n  \"AllowedOrigins\": [\"https://admin.coral.restaurant\", \"https://admin-uat.coral.restaurant\"],\n  \"AttendanceApiKey\": \"{GenerateApiKey()}\",\n  \"Printers\": {{ \"Kitchen\": {{ \"Ip\": \"10.0.0.100\", \"Port\": 9100, \"DrawerPin\": 0 }}, \"Register\": {{ \"Ip\": \"10.0.0.101\", \"Port\": 9100, \"DrawerPin\": 0 }} }},\n  \"AttendanceDevice\": {{ \"Enabled\": false, \"Name\": \"Reloj de asistencia\", \"Ip\": \"192.168.86.102\", \"Port\": 5500, \"ListenForRealtimeEvents\": true, \"UdpListenPort\": 5055 }},\n  \"Timeouts\": {{ \"ConnectSeconds\": 3, \"RetryWindowSeconds\": 120, \"WriteSeconds\": 5 }},\n  \"Updates\": {{ \"ManifestUrl\": \"https://updates.coral.restaurant/windows/stable.json\" }}\n}}\n");
     }
 
+    /// <summary>When Coral runs elevated, let standard users modify the settings folder so later normal launches can migrate settings.json.</summary>
+    private void GrantUsersAccessWhenElevated()
+    {
+        try
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return;
+            var directory = Path.GetDirectoryName(SettingsPath)!;
+            Directory.CreateDirectory(directory);
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("icacls.exe", $"\"{directory}\" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q") { CreateNoWindow = true, UseShellExecute = false });
+            process?.WaitForExit(30000);
+        }
+        catch (Exception)
+        {
+            // Best effort: permissions are only a convenience for non-elevated launches.
+        }
+    }
     private void MigrateSettings()
     {
         try
@@ -173,6 +191,10 @@ public sealed class BridgeHost : IAsyncDisposable
         catch (JsonException)
         {
             // Leave invalid settings untouched so the normal configuration validation reports the issue.
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // A read-only settings file (for example one created by an administrator) must not stop the bridge from starting; the migration is retried on the next start.
         }
     }
 

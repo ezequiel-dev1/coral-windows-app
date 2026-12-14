@@ -36,12 +36,28 @@ internal static class InstallerService
             await source.CopyToAsync(target);
         }
 
+        GrantUsersAccessToSettings();
         progress.Report("Agregando accesos directos al menú Inicio y al inicio de sesión…");
         CreateStartMenuShortcut(installationDirectory);
         ConfigureAutostart(installationDirectory);
         progress.Report("Instalación completada.");
     }
 
+    /// <summary>Coral runs as the signed-in (standard) user but the installer runs elevated; let every user edit the settings folder.</summary>
+    private static void GrantUsersAccessToSettings()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(SettingsPath)!;
+            Directory.CreateDirectory(directory);
+            using var process = Process.Start(new ProcessStartInfo("icacls.exe", $"\"{directory}\" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q") { CreateNoWindow = true, UseShellExecute = false });
+            process?.WaitForExit(30000);
+        }
+        catch (Exception)
+        {
+            // Non-fatal: Coral still starts if the settings file is already writable or needs no migration.
+        }
+    }
     private static async Task WaitForProcessExitAsync(int processId, IProgress<string> progress)
     {
         try
