@@ -1,4 +1,5 @@
 artifacts/
+docs/
 **/bin/
 **/obj/
 **/.terraform/
